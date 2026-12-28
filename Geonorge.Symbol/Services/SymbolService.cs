@@ -419,6 +419,15 @@ namespace Geonorge.Symbol.Services
 
         public void RenameFile(SymbolFile symbolFile, string newFileName)
         {
+            // Prevent path traversal and renaming to server-executable file types
+            if (string.IsNullOrWhiteSpace(newFileName)
+                || newFileName != Path.GetFileName(newFileName)
+                || newFileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+                || newFileName.Contains(".."))
+                throw new FileException("Ugyldig filnavn");
+
+            ImageService.GetValidatedExtension(newFileName, ImageService.AllowedSymbolFileExtensions);
+
             var fileExists = _dbContext.SymbolFiles.Where(f => f.FileName == newFileName && f.SystemId != symbolFile.SystemId);
             if(fileExists.Any())
                 throw new FileException("Filnavn finnes fra før");

@@ -149,6 +149,18 @@ namespace Geonorge.Symbol.Controllers
                 ViewBag.IsAdmin = _authorizationService.IsAdmin();
             }
 
+            if (uploadFile != null)
+            {
+                try
+                {
+                    ImageService.GetValidatedExtension(uploadFile.FileName, ImageService.AllowedThumbnailExtensions);
+                }
+                catch (FileException exf)
+                {
+                    ModelState.AddModelError("uploadFile", exf.Message);
+                }
+            }
+
             if (ModelState.IsValid)
             {
                 ImageService img = new ImageService();
@@ -204,11 +216,9 @@ namespace Geonorge.Symbol.Controllers
                 foreach (var package in packages)
                     symbol.SymbolPackages.Add(_symbolService.GetPackage(Guid.Parse(package)));
             }
-            ImageService img = new ImageService();
-            if(uploadFile != null)
-                symbol.Thumbnail = img.SaveThumbnail(uploadFile, symbol);
-
             Models.Symbol originalSymbol = _symbolService.GetSymbol(symbol.SystemId);
+            if (originalSymbol == null)
+                return HttpNotFound();
 
             ViewBag.IsAdmin = false;
             if (Request.IsAuthenticated)
@@ -220,6 +230,18 @@ namespace Geonorge.Symbol.Controllers
                     ClaimsPrincipal.Current.GetOrganizationName()))
                 return new HttpStatusCodeResult(HttpStatusCode.Unauthorized);
 
+            // Save thumbnail only after access has been verified
+            if (uploadFile != null)
+            {
+                try
+                {
+                    symbol.Thumbnail = new ImageService().SaveThumbnail(uploadFile, symbol);
+                }
+                catch (FileException exf)
+                {
+                    ModelState.AddModelError("uploadFile", exf.Message);
+                }
+            }
 
             if (ModelState.IsValid)
             {
