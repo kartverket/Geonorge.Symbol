@@ -48,17 +48,47 @@ namespace Geonorge.Symbol.Controllers
         {
             ViewBag.Size = new SelectList(CodeList.Size, "Key", "Value", symbolFile.Size);
             ViewBag.SymbolGraphics = new SelectList(CodeList.SymbolGraphics, "Key", "Value", symbolFile.Type);
-            if (ModelState.IsValid)
+
+            if (symbolFile?.Symbol == null)
+                return new HttpStatusCodeResult(HttpStatusCode.BadRequest);
+
+            var symbol = _symbolService.GetSymbol(symbolFile.Symbol.SystemId);
+            if (symbol == null)
+                return HttpNotFound();
+
+            if (!_authorizationService.HasAccess(symbol.Owner,
+                    ClaimsPrincipal.Current.GetOrganizationName()))
             {
-                if(autogenererFraSvg)
-                    _symbolService.AddSymbolFilesFromSvg(symbolFile, uploadFiles[0]);
-                else
-                    _symbolService.AddSymbolFiles(symbolFile, uploadFiles);
-
-
-                return RedirectToAction("Details", "Files", new { systemid = symbolFile.Symbol.SystemId });
+                return new HttpStatusCodeResult(HttpStatusCode.Unauthorized);
             }
 
+            if (uploadFiles == null || uploadFiles.All(f => f == null))
+                ModelState.AddModelError("uploadFiles", "Velg minst én fil");
+
+            if (ModelState.IsValid)
+            {
+                try
+                {
+                    if (autogenererFraSvg)
+                    {
+                        ImageService.GetValidatedExtension(uploadFiles[0]?.FileName, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".svg" });
+                        _symbolService.AddSymbolFilesFromSvg(symbolFile, uploadFiles[0]);
+                    }
+                    else
+                    {
+                        ImageService.ValidateUploads(uploadFiles, ImageService.AllowedSymbolFileExtensions);
+                        _symbolService.AddSymbolFiles(symbolFile, uploadFiles.Where(f => f != null).ToArray());
+                    }
+
+                    return RedirectToAction("Details", "Files", new { systemid = symbol.SystemId });
+                }
+                catch (FileException exf)
+                {
+                    ModelState.AddModelError("uploadFiles", exf.Message);
+                }
+            }
+
+            symbolFile.Symbol = symbol;
             return View(symbolFile);
         }
 
@@ -112,12 +142,44 @@ namespace Geonorge.Symbol.Controllers
             ViewBag.Size = new SelectList(CodeList.Size, "Key", "Value");
             ViewBag.SymbolGraphics = new SelectList(CodeList.SymbolGraphics, "Key", "Value");
 
+            if (symbolFile?.SymbolFileVariant == null)
+                return new HttpStatusCodeResult(HttpStatusCode.BadRequest);
+
             var variants = _symbolService.GetSymbolVariant(symbolFile.SymbolFileVariant.SystemId);
+            if (variants == null || variants.Count == 0)
+                return HttpNotFound();
 
             if (!_authorizationService.HasAccess(variants[0].Symbol.Owner,
                     ClaimsPrincipal.Current.GetOrganizationName()))
             {
                 return new HttpStatusCodeResult(HttpStatusCode.Unauthorized);
+            }
+
+            // Only files belonging to the variant the user has access to may be removed
+            SymbolFile fileToRemove = null;
+            if (!string.IsNullOrEmpty(FileToRemove))
+            {
+                Guid fileToRemoveId;
+                if (!Guid.TryParse(FileToRemove, out fileToRemoveId))
+                    return new HttpStatusCodeResult(HttpStatusCode.BadRequest);
+
+                fileToRemove = variants.FirstOrDefault(v => v.SystemId == fileToRemoveId);
+                if (fileToRemove == null)
+                    return new HttpStatusCodeResult(HttpStatusCode.Unauthorized);
+            }
+
+            var hasUpload = uploadFile != null && uploadFile.Length > 0 && uploadFile[0] != null;
+            if (hasUpload)
+            {
+                try
+                {
+                    ImageService.ValidateUploads(uploadFile, ImageService.AllowedSymbolFileExtensions);
+                }
+                catch (FileException exf)
+                {
+                    ModelState.AddModelError("uploadFile", exf.Message);
+                    return View(variants);
+                }
             }
 
             foreach (var variant in variants)
@@ -126,20 +188,16 @@ namespace Geonorge.Symbol.Controllers
                 _symbolService.UpdateSymbolFile(variant);
             }
 
-            if (uploadFile != null && uploadFile[0] != null)
+            if (hasUpload)
             {
                 var file = variants.FirstOrDefault();
                 symbolFile.SymbolFileVariant = file.SymbolFileVariant;
-                symbolFile.Type = symbolFile.Type;
-                symbolFile.Color = symbolFile.Color;
-                symbolFile.Size = symbolFile.Size;
                 symbolFile.Symbol = file.Symbol;
-                _symbolService.AddSymbolFiles(symbolFile, uploadFile);
+                _symbolService.AddSymbolFiles(symbolFile, uploadFile.Where(f => f != null).ToArray());
             }
 
-            if (!string.IsNullOrEmpty(FileToRemove))
+            if (fileToRemove != null)
             {
-                var fileToRemove = _symbolService.GetSymbolFile(Guid.Parse(FileToRemove));
                 _symbolService.RemoveSymbolFile(fileToRemove);
             }
 

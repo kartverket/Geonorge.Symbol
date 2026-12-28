@@ -588,6 +588,11 @@
         <member name="P:Geonorge.Symbol.Models.SymbolPackage.Folder">
             <summary>Folder for symbols in package</summary>
         </member>
+        <member name="M:Geonorge.Symbol.Services.ImageService.GetValidatedExtension(System.String,System.Collections.Generic.ISet{System.String})">
+            <summary>
+            Returns the lower-cased extension of fileName, or throws FileException if it is not allowed.
+            </summary>
+        </member>
         <member name="T:Geonorge.Symbol.Resources.UI">
             <summary>
               A strongly-typed resource class, for looking up localized strings, etc.

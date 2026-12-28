@@ -15,6 +15,41 @@ namespace Geonorge.Symbol.Services
 {
     public class ImageService
     {
+        // Files are stored under ~/files which is served by IIS, so only known
+        // symbol/image formats may be written there (never server-executable types).
+        public static readonly HashSet<string> AllowedSymbolFileExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".svg", ".png", ".jpg", ".jpeg", ".gif", ".tif", ".tiff",
+            ".pdf", ".ai", ".eps", ".emf", ".wmf",
+            ".sld", ".qml", ".style", ".lyr", ".lyrx"
+        };
+
+        public static readonly HashSet<string> AllowedThumbnailExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".svg", ".png", ".jpg", ".jpeg", ".gif"
+        };
+
+        /// <summary>
+        /// Returns the lower-cased extension of fileName, or throws FileException if it is not allowed.
+        /// </summary>
+        public static string GetValidatedExtension(string fileName, ISet<string> allowedExtensions)
+        {
+            var ext = Path.GetExtension(fileName ?? "");
+            if (string.IsNullOrEmpty(ext) || !allowedExtensions.Contains(ext))
+                throw new FileException("Filtypen er ikke tillatt. Tillatte filtyper: " + string.Join(", ", allowedExtensions));
+
+            return ext.ToLowerInvariant();
+        }
+
+        public static void ValidateUploads(IEnumerable<HttpPostedFileBase> files, ISet<string> allowedExtensions)
+        {
+            if (files == null)
+                return;
+
+            foreach (var file in files.Where(f => f != null))
+                GetValidatedExtension(file.FileName, allowedExtensions);
+        }
+
         public string ConvertImage(HttpPostedFileBase file, Models.Symbol symbol, string format, Models.SymbolFile symbolFile, int maxWidth = 0, bool useWidthInFilname = true)
         {
             string targetFolder = System.Web.HttpContext.Current.Server.MapPath("~/files");
@@ -138,7 +173,7 @@ namespace Geonorge.Symbol.Services
             if (!string.IsNullOrEmpty(symbol.SymbolPackages.FirstOrDefault()?.Folder))
                 targetFolder = targetFolder + "\\" + symbol.SymbolPackages.FirstOrDefault().Folder;
 
-            var ext = Path.GetExtension(file.FileName);
+            var ext = GetValidatedExtension(file.FileName, AllowedSymbolFileExtensions);
 
             string fileName = CreateFileName(symbol, ext, targetFolder, symbolFile, width.ToString(), useWidthInFilname);
 
@@ -154,7 +189,7 @@ namespace Geonorge.Symbol.Services
 
             string targetFolder = System.Web.HttpContext.Current.Server.MapPath("~/files/thumbnail");
 
-            var ext = Path.GetExtension(file.FileName);
+            var ext = GetValidatedExtension(file.FileName, AllowedThumbnailExtensions);
             string format = ext.Replace(".", "");
 
             string fileName = CreateFileName(symbol, ext, targetFolder);
